@@ -1,19 +1,45 @@
 "use client";
 
 import { ethers, type Eip1193Provider } from "ethers";
-import { CONTRACT_ADDRESS, ESCROW_ABI } from "../constant";
+import { CONTRACT_ADDRESS, CONTRACT_ABI } from "../constant";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardContent, CardHeader } from "@/components/ui/card";
+import { useRouter } from "next/navigation";
 
 export function LandingPage() {
+  const [balance, setBalance] = useState("0");
   const [connected, setConnected] = useState(false);
+  const [account, setAccount] = useState("");
+  const [isConnected, setIsConnected] = useState(false);
+  const router = useRouter();
+
+  useEffect(() => {
+    if (window.ethereum && window.ethereum.selectedAddress) {
+      router.push("/dashboard");
+    }
+  }, [router]);
 
   const connectWallet = async () => {
-    if (!window.ethereum) {
-      toast.error("MetaMask is not installed");
-      return;
+    try {
+      if (!window.ethereum) {
+        toast.error("MetaMask is not installed");
+        return;
+      }
+      const accounts = (await window.ethereum.request({
+        method: "eth_requestAccounts",
+      })) as string[];
+      const userAddress = accounts[0];
+      setAccount(userAddress);
+      setIsConnected(true);
+      toast.success("Wallet connected! Redirecting...");
+      setTimeout(() => {
+        window.location.href = "/dashboard";
+      }, 2000);
+    } catch (error) {
+      console.error("Error connecting wallet:", error);
+      toast.error("Failed to connect wallet");
     }
   };
 
@@ -43,7 +69,13 @@ export function LandingPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex justify-center pt-4 pb-6">
-            <Button size="lg" className="w-full font-semibold">
+            {/* Connect Wallet Button */}
+            <Button
+              size="lg"
+              className="w-full font-semibold cursor-pointer hover:bg-primary/70"
+              onClick={connectWallet}
+              disabled={isConnected}
+            >
               Connect Wallet
             </Button>
           </CardContent>
