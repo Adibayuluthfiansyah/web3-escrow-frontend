@@ -1,5 +1,5 @@
 import React from "react";
-import { LandingPage } from "./homepage/page";
+import { LandingPage } from "./landingpage/page";
 
 export default function Home() {
   return (
