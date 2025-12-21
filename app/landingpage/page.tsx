@@ -1,7 +1,5 @@
 "use client";
 
-import { ethers, type Eip1193Provider } from "ethers";
-import { CONTRACT_ADDRESS, CONTRACT_ABI } from "../constant";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,8 +7,6 @@ import { Card, CardTitle, CardContent, CardHeader } from "@/components/ui/card";
 import { useRouter } from "next/navigation";
 
 export function LandingPage() {
-  const [balance, setBalance] = useState("0");
-  const [connected, setConnected] = useState(false);
   const [account, setAccount] = useState("");
   const [isConnected, setIsConnected] = useState(false);
   const router = useRouter();

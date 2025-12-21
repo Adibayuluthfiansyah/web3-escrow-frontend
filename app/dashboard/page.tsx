@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import { ethers, type ContractRunner } from "ethers";
+import { CONTRACT_ABI, CONTRACT_ADDRESS } from "../constant";
+import React, { useState, useEffect, use } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,6 +12,19 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Navbar } from "@/components/ui/Navbar";
+import { CreateDealModal } from "@/components/ui/CreateModal";
+import { EscrowDeal } from "../types";
+import { desc } from "motion/react-client";
+
+const STATUS_MAP = [
+  "AWAITING_PAYMENT",
+  "AWAITING_DELIVERY",
+  "IN_PROGRESS",
+  "COMPLETE",
+  "DISPUTED",
+  "REFUNDED",
+  "CANCELLED",
+];
 
 const MOCK_DEALS = [
   {
@@ -33,14 +48,70 @@ const MOCK_DEALS = [
 ];
 
 export default function DashboardPage() {
-  // State untuk Tab Aktif (Visual Only)
+  const [account, setAccount] = useState<string>("");
+  const [deals, setDeals] = useState<EscrowDeal[]>([]);
   const [activeTab, setActiveTab] = useState<"buyer" | "seller" | "arbiter">(
     "buyer"
   );
 
+  const getContract = async (signerOrProvider: ContractRunner) => {
+    return new ethers.Contract(
+      CONTRACT_ADDRESS,
+      CONTRACT_ABI.abi,
+      signerOrProvider
+    );
+  };
+
+  useEffect(() => {
+    const fetchDeals = async () => {
+      if (!window.ethereum || !account) return;
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const contract = await getContract(provider);
+
+        // Ambil list ID deal berdasarkan peran user
+        let dealIds = [];
+        if (activeTab === "buyer") {
+          dealIds = await contract.getBuyerDeals(account);
+        } else if (activeTab === "seller") {
+          dealIds = await contract.getSellerDeals(account);
+        } else {
+          dealIds = await contract.getArbiterDeals(account);
+        }
+
+        // loop id ambil detail deal
+        const fetchedDeals = await Promise.all(
+          dealIds.map(async (id: bigint) => {
+            const deal = await contract.getDeals(id);
+            return {
+              id: Number(id),
+              amount: ethers.formatEther(deal.amount),
+              buyer: deal.buyer,
+              seller: deal.seller,
+              arbiter: deal.arbiter,
+              status: STATUS_MAP[deal.status],
+              createdAt: new Date(
+                deal.createdAt.toNumber() * 1000
+              ).toLocaleString(),
+              deadline: new Date(
+                deal.deadline.toNumber() * 1000
+              ).toLocaleDateString(),
+              description: deal.description,
+              role: activeTab,
+            };
+          })
+        );
+        setDeals(fetchedDeals.reverse());
+      } catch (error) {
+        console.error("Error fetching deals:", error);
+      }
+    };
+  }, [account, activeTab]);
+
   return (
     <div className="min-h-screen bg-muted/10">
       <Navbar account={"0xf39F...2266"} />
+      <CreateDealModal isOpen={false} onClose={() => {}} balance={"10.0"} />
       <div className="min-h-screen bg-muted/10 p-4 md:p-8 flex justify-center">
         <div className="w-full max-w-4xl space-y-6">
           {/* --- HEADER SECTION --- */}
@@ -54,7 +125,7 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-3 text-sm text-muted-foreground">
                   {/* CLUE: Ganti hardcode ini dengan variabel state 'account' kamu */}
                   <span className="bg-primary/10 text-primary px-2 py-0.5 rounded text-xs font-mono">
-                    0xf39F...2266
+                    {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
                   </span>
                   <span className="flex items-center gap-1">
                     <div className="size-2 rounded-full bg-green-500 animate-pulse" />
