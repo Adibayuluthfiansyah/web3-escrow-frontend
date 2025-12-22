@@ -10,3 +10,11 @@ export interface EscrowDeal {
   description: string;
   role: "buyer" | "seller" | "arbiter";
 }
+
+export interface CreateDealInput {
+  seller: string;
+  arbiter: string;
+  amount: string;
+  duration: string;
+  description: string;
+}

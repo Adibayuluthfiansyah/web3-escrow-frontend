@@ -2,7 +2,7 @@
 
 import { ethers, type ContractRunner } from "ethers";
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from "../constant";
-import React, { useState, useEffect, use } from "react";
+import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,7 +14,8 @@ import {
 import { Navbar } from "@/components/ui/Navbar";
 import { CreateDealModal } from "@/components/ui/CreateModal";
 import { EscrowDeal } from "../types";
-import { desc } from "motion/react-client";
+import { CreateDealInput } from "../types";
+import { toast } from "sonner";
 
 const STATUS_MAP = [
   "AWAITING_PAYMENT",
@@ -26,33 +27,32 @@ const STATUS_MAP = [
   "CANCELLED",
 ];
 
-const MOCK_DEALS = [
-  {
-    id: 0,
-    amount: "1.0",
-    seller: "0x7099...79C8",
-    arbiter: "0x3C44...93BC",
-    status: "IN_PROGRESS",
-    deadline: "2025-12-18",
-    description: "Website development",
-    role: "buyer",
-  },
-  {
-    id: 1,
-    amount: "0.5",
-    seller: "0x1234...5678",
-    status: "COMPLETE",
-    completedAt: "2025-12-10",
-    role: "buyer",
-  },
-];
-
 export default function DashboardPage() {
   const [account, setAccount] = useState<string>("");
   const [deals, setDeals] = useState<EscrowDeal[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"buyer" | "seller" | "arbiter">(
     "buyer"
   );
+
+  // check wallet connection
+  useEffect(() => {
+    const checkWallet = async () => {
+      if (window.ethereum && window.ethereum.selectedAddress) {
+        try {
+          const accounts = await window.ethereum.request({
+            method: "eth_requestAccounts",
+          });
+          if (accounts && (accounts as string[]).length > 0) {
+            setAccount((accounts as string[])[0]);
+          }
+        } catch (err) {
+          console.error("Error fetching accounts:", err);
+        }
+      }
+    };
+    checkWallet();
+  }, []);
 
   const getContract = async (signerOrProvider: ContractRunner) => {
     return new ethers.Contract(
@@ -89,12 +89,12 @@ export default function DashboardPage() {
               buyer: deal.buyer,
               seller: deal.seller,
               arbiter: deal.arbiter,
-              status: STATUS_MAP[deal.status],
+              status: STATUS_MAP[Number(deal.status)],
               createdAt: new Date(
-                deal.createdAt.toNumber() * 1000
-              ).toLocaleString(),
+                Number(deal.createdAt) * 1000
+              ).toLocaleDateString(),
               deadline: new Date(
-                deal.deadline.toNumber() * 1000
+                Number(deal.deadline) * 1000
               ).toLocaleDateString(),
               description: deal.description,
               role: activeTab,
@@ -106,37 +106,163 @@ export default function DashboardPage() {
         console.error("Error fetching deals:", error);
       }
     };
+    fetchDeals();
   }, [account, activeTab]);
+
+  // handle create deal
+  const handleCreateDeal = async (formData: CreateDealInput) => {
+    setIsModalOpen(false);
+    if (!formData.seller || !formData.arbiter || !formData.amount) {
+      toast.error("Please fill in all required fields.");
+      return;
+    }
+    try {
+      if (!window.ethereum) return;
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = await getContract(signer);
+      const amountInWei = ethers.parseEther(formData.amount);
+      const durationInDays = BigInt(formData.duration);
+      const tx = await contract.createDeal(
+        formData.seller,
+        formData.arbiter,
+        durationInDays,
+        formData.description,
+        { value: amountInWei }
+      );
+      await tx.wait();
+      toast.success("Deal created successfully!");
+      window.location.reload();
+      setIsModalOpen(false);
+    } catch (error: unknown) {
+      toast.dismiss();
+      toast.error("Failed to create deal.");
+      console.error("Error creating deal:", error);
+    }
+  };
+
+  // handle confirm delivery
+  const handleConfirmDelivery = async (dealId: number) => {
+    if (!window.ethereum) return;
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = await getContract(signer);
+
+      toast.loading("Confirming delivery...");
+      const tx = await contract.confirmDelivery(dealId);
+      await tx.wait();
+      toast.dismiss();
+      toast.success("Delivery confirmed successfully!");
+      window.location.reload();
+    } catch (error: unknown) {
+      toast.dismiss();
+      toast.error("Failed to confirm delivery.");
+      console.error("Error confirming delivery:", error);
+    }
+  };
+
+  //handle raise dispute
+  const handleRaiseDispute = async (dealId: number) => {
+    if (!window.ethereum) return;
+    if (!confirm("Are you sure you want to raise a dispute?")) return;
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = await getContract(signer);
+      toast.loading("Raising dispute...");
+      const tx = await contract.raiseDispute(dealId);
+      await tx.wait();
+      toast.dismiss();
+      toast.success("Dispute raised successfully!");
+      window.location.reload();
+    } catch (error: unknown) {
+      toast.dismiss();
+      toast.error("Failed to raise dispute.");
+      console.error("Error raising dispute:", error);
+    }
+  };
+
+  // arbiter functions
+  const handleResolveDispute = async (
+    dealId: number,
+    releaseToSeller: boolean
+  ) => {
+    if (!window.ethereum) return;
+    try {
+      const actionName = releaseToSeller
+        ? "Releasing to Seller"
+        : "Refunding Buyer";
+      if (!confirm(`Are you sure you want to ${actionName.toLowerCase()}?`))
+        return;
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = await getContract(signer);
+      toast.loading(`${actionName}...`);
+      const tx = await contract.resolveDispute(dealId, releaseToSeller);
+      await tx.wait();
+      toast.dismiss();
+      toast.success(`Dispute resolved: ${actionName} successful!`);
+      window.location.reload();
+    } catch (error: unknown) {
+      toast.dismiss();
+      toast.error("Failed to resolve dispute.");
+      console.error("Error resolving dispute:", error);
+    }
+  };
+
+  // handle mark delivery
+  const handleMarkDelivery = async (dealId: number) => {
+    if (!window.ethereum) return;
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = await getContract(signer);
+      toast.loading("Marking delivery...");
+      const tx = await contract.markDelivery(dealId);
+      await tx.wait();
+      toast.dismiss();
+      toast.success("Delivery marked successfully!");
+      window.location.reload();
+    } catch (error: unknown) {
+      toast.dismiss();
+      toast.error("Failed to mark delivery.");
+      console.error("Error marking delivery:", error);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-muted/10">
-      <Navbar account={"0xf39F...2266"} />
-      <CreateDealModal isOpen={false} onClose={() => {}} balance={"10.0"} />
+      <Navbar account={account} />
+
+      <CreateDealModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        balance={"0.0"}
+        onCreate={handleCreateDeal}
+      />
+
       <div className="min-h-screen bg-muted/10 p-4 md:p-8 flex justify-center">
         <div className="w-full max-w-4xl space-y-6">
           {/* --- HEADER SECTION --- */}
           <Card className="border-2 shadow-sm">
             <div className="p-6 flex flex-col md:flex-row justify-between items-center gap-4">
-              {/* Logo & Wallet Info */}
               <div className="space-y-1 text-center md:text-left">
                 <div className="flex items-center gap-2 font-bold text-xl tracking-tight">
                   <span>ESCROW SERVICE</span>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                  {/* CLUE: Ganti hardcode ini dengan variabel state 'account' kamu */}
                   <span className="bg-primary/10 text-primary px-2 py-0.5 rounded text-xs font-mono">
-                    {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <div className="size-2 rounded-full bg-green-500 animate-pulse" />
-                    Localhost 8545
+                    {account
+                      ? `${account.slice(0, 6)}...${account.slice(-4)}`
+                      : "Not Connected"}
                   </span>
                 </div>
               </div>
 
-              {/* Action Button */}
-              {/* CLUE: Pasang onClick handler untuk membuka modal 'Create Deal' */}
-              <Button>+ Create New Deal</Button>
+              <Button onClick={() => setIsModalOpen(true)}>
+                + Create New Deal
+              </Button>
             </div>
           </Card>
 
@@ -162,98 +288,125 @@ export default function DashboardPage() {
 
           {/* --- DEALS LIST SECTION --- */}
           <div className="space-y-4">
-            {/* CLUE: Disini kamu lakukan .map() pada array deals yang sudah difilter berdasarkan tab */}
-            {MOCK_DEALS.map((deal) => (
-              <Card
-                key={deal.id}
-                className="overflow-hidden border shadow-sm hover:shadow-md transition-shadow"
-              >
-                <CardHeader className="bg-muted/30 pb-4 border-b">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <CardTitle className="text-lg font-mono">
-                        Deal #{deal.id}
-                      </CardTitle>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        {/* CLUE: Render deskripsi deal disini */}
-                        {deal.description || "No description provided"}
-                      </p>
-                    </div>
+            {deals.length === 0 ? (
+              <div className="text-center py-10 text-muted-foreground border-dashed border-2 rounded-xl">
+                No deals found. Create one to get started!
+              </div>
+            ) : (
+              deals.map((deal) => (
+                <Card
+                  key={deal.id}
+                  className="overflow-hidden border shadow-sm hover:shadow-md transition-shadow"
+                >
+                  <CardHeader className="bg-muted/30 pb-4 border-b">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <CardTitle className="text-lg font-mono">
+                          Deal #{deal.id}
+                        </CardTitle>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          {deal.description || "No description provided"}
+                        </p>
+                      </div>
 
-                    {/* Status Badge */}
-                    <div
-                      className={`px-3 py-1 rounded-full text-xs font-bold border ${
-                        deal.status === "IN_PROGRESS"
-                          ? "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400"
-                          : "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400"
-                      }`}
-                    >
-                      {deal.status === "IN_PROGRESS"
-                        ? "🟡 IN PROGRESS"
-                        : "✅ COMPLETE"}
+                      <div
+                        className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                          deal.status === "IN_PROGRESS"
+                            ? "bg-yellow-100 text-yellow-700 border-yellow-200"
+                            : deal.status === "COMPLETE"
+                            ? "bg-green-100 text-green-700 border-green-200"
+                            : "bg-gray-100 text-gray-700"
+                        }`}
+                      >
+                        {deal.status.replace("_", " ")}
+                      </div>
                     </div>
-                  </div>
-                </CardHeader>
-
-                <CardContent className="pt-6 grid md:grid-cols-2 gap-y-4 gap-x-8 text-sm">
-                  <div className="space-y-3">
-                    <div className="flex justify-between border-b pb-1">
-                      <span className="text-muted-foreground">Amount</span>
-                      <span className="font-bold font-mono">
-                        {deal.amount} ETH
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-b pb-1">
-                      <span className="text-muted-foreground">Seller</span>
-                      <span className="font-mono text-xs bg-muted px-1 rounded">
-                        {deal.seller}
-                      </span>
-                    </div>
-                    {deal.arbiter && (
+                  </CardHeader>
+                  <CardContent className="pt-6 grid md:grid-cols-2 gap-y-4 gap-x-8 text-sm">
+                    <div className="space-y-3">
                       <div className="flex justify-between border-b pb-1">
-                        <span className="text-muted-foreground">Arbiter</span>
-                        <span className="font-mono text-xs bg-muted px-1 rounded">
-                          {deal.arbiter}
+                        <span className="text-muted-foreground">Amount</span>
+                        <span className="font-bold font-mono">
+                          {deal.amount} ETH
                         </span>
                       </div>
-                    )}
-                  </div>
+                      <div className="flex justify-between border-b pb-1">
+                        <span className="text-muted-foreground">Seller</span>
+                        <span className="font-mono text-xs bg-muted px-1 rounded">
+                          {deal.seller.slice(0, 6)}...{deal.seller.slice(-4)}
+                        </span>
+                      </div>
+                    </div>
 
-                  <div className="space-y-3">
-                    {deal.status === "IN_PROGRESS" ? (
+                    <div className="space-y-3">
                       <div className="flex justify-between border-b pb-1">
                         <span className="text-muted-foreground">Deadline</span>
                         <span className="font-medium">{deal.deadline}</span>
                       </div>
-                    ) : (
                       <div className="flex justify-between border-b pb-1">
-                        <span className="text-muted-foreground">Completed</span>
-                        <span className="font-medium">{deal.completedAt}</span>
+                        <span className="text-muted-foreground">Created</span>
+                        <span className="font-medium">{deal.createdAt}</span>
                       </div>
+                    </div>
+                  </CardContent>
+                  {deal.status === "IN_PROGRESS" && deal.role === "buyer" && (
+                    <CardFooter className="bg-muted/10 pt-4 flex gap-3 justify-end border-t">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="bg-green-600 hover:bg-green-700"
+                        onClick={() => handleConfirmDelivery(deal.id)}
+                      >
+                        Confirm Delivery
+                      </Button>
+
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => handleRaiseDispute(deal.id)}
+                      >
+                        Raise Dispute
+                      </Button>
+                    </CardFooter>
+                  )}
+                  {/* --- Seller display --- */}
+                  {deal.status === "AWAITING_DELIVERY" &&
+                    deal.role === "seller" && (
+                      <CardFooter className="bg-muted/10 pt-4 flex gap-3 justify-end border-t">
+                        <Button
+                          variant="default"
+                          size="sm"
+                          className="bg-blue-600 hover:bg-blue-700"
+                          onClick={() => handleMarkDelivery(deal.id)}
+                        >
+                          Mark as Delivered
+                        </Button>
+                      </CardFooter>
                     )}
-                  </div>
-                </CardContent>
 
-                {/* Action Buttons Footer (Only for Active Deals) */}
-                {deal.status === "IN_PROGRESS" && (
-                  <CardFooter className="bg-muted/10 pt-4 flex gap-3 justify-end border-t">
-                    {/* CLUE: Tampilkan tombol ini HANYA jika user adalah Buyer */}
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="bg-green-600 hover:bg-green-700"
-                    >
-                      Confirm Delivery
-                    </Button>
-
-                    {/* CLUE: Tampilkan tombol ini jika ada masalah */}
-                    <Button variant="destructive" size="sm">
-                      Raise Dispute
-                    </Button>
-                  </CardFooter>
-                )}
-              </Card>
-            ))}
+                  {/* --- Arbiter display --- */}
+                  {deal.status === "DISPUTED" && deal.role === "arbiter" && (
+                    <CardFooter className="bg-muted/10 pt-4 flex gap-3 justify-end border-t">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="bg-green-600 hover:bg-green-700"
+                        onClick={() => handleResolveDispute(deal.id, true)}
+                      >
+                        Release to Seller
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => handleResolveDispute(deal.id, false)}
+                      >
+                        Refund Buyer
+                      </Button>
+                    </CardFooter>
+                  )}
+                </Card>
+              ))
+            )}
           </div>
         </div>
       </div>
