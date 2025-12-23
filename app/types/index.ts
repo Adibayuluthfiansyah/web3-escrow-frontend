@@ -18,3 +18,16 @@ export interface CreateDealInput {
   duration: string;
   description: string;
 }
+
+export interface DealDetail {
+  id: number;
+  amount: string;
+  buyer: string;
+  seller: string;
+  arbiter: string;
+  status: number;
+  statusText: string;
+  description: string;
+  createdAt: string;
+  deadline: string;
+}

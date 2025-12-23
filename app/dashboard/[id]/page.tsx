@@ -1,197 +1,217 @@
 "use client";
-
-import React from "react";
-import Link from "next/link";
-import { ArrowLeft, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
+import { useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+import { CONTRACT_ABI, CONTRACT_ADDRESS } from "@/app/constant";
+import { ethers, type ContractRunner } from "ethers";
+import { DealDetail } from "@/app/types";
+import { ArrowLeft, AlertTriangle, Clock, User, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardFooter,
+} from "@/components/ui/card";
 import { Navbar } from "@/components/ui/Navbar";
+import { toast } from "sonner";
+import { Spinner } from "@/components/ui/spinner";
 
-// MOCK DATA DETAIL (Contoh)
-const DEAL_DETAIL = {
-  id: 0,
-  amount: "1.0",
-  status: "IN_PROGRESS",
-  createdAt: "2025-12-11 10:30:00",
-  deadline: "2025-12-18 10:30:00",
-  timeLeft: "6 days 23 hours",
-  buyer: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-  seller: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-  arbiter: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-  description:
-    "Website development project with React and Tailwind CSS. Expected delivery in 7 days.",
-  timeline: [
-    { event: "Deal created", date: "Dec 11, 10:30", active: true },
-    { event: "Seller marked delivered", date: "Dec 15, 14:20", active: true },
-    { event: "Waiting for buyer confirmation...", date: "", active: false },
-  ],
-};
+interface PartyCardProps {
+  role: string;
+  address: string;
+  icon: React.ReactNode;
+}
 
-export default function DealDetailPage({ params }: { params: { id: string } }) {
-  // Nanti kita pakai params.id untuk fetch data dari blockchain
-  const deal = DEAL_DETAIL;
+const STATUS_MAP = [
+  "AWAITING_PAYMENT",
+  "AWAITING_DELIVERY",
+  "IN_PROGRESS",
+  "COMPLETE",
+  "DISPUTED",
+  "REFUNDED",
+  "CANCELLED",
+];
+
+export default function DealDetailPage() {
+  const params = useParams();
+  const id = params?.id as string;
+  const router = useRouter();
+  const [deal, setDeal] = useState<DealDetail | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [account, setAccount] = useState<string>("");
+
+  const getContract = async (provider: ContractRunner) => {
+    return new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI.abi, provider);
+  };
+
+  useEffect(() => {
+    const fetchDataDetails = async () => {
+      if (!window.ethereum) return;
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum);
+
+        // get account
+        const accounts = await provider.listAccounts();
+        if (accounts.length > 0) setAccount(accounts[0].address);
+
+        // get deal data
+        const contract = await getContract(provider);
+        const dealData = await contract.getDeals(BigInt(id));
+
+        setDeal({
+          id: Number(dealData.id),
+          amount: ethers.formatEther(dealData.amount),
+          buyer: dealData.buyer,
+          seller: dealData.seller,
+          arbiter: dealData.arbiter,
+          status: Number(dealData.status),
+          // Mapping status number ke text (aman karena array access)
+          statusText: STATUS_MAP[Number(dealData.status)] || "UNKNOWN",
+          description: dealData.description,
+          createdAt: new Date(
+            Number(dealData.createdAt) * 1000
+          ).toLocaleString(),
+          deadline: new Date(Number(dealData.deadline) * 1000).toLocaleString(),
+        });
+      } catch (error) {
+        console.error("Error fetching deal:", error);
+        toast.error("Deal not found or error fetching data");
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchDataDetails();
+  }, [id]);
+
+  if (loading)
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Spinner width={50} height={50} className="text-primary animate-spin" />
+      </div>
+    );
+  if (!deal)
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <h2 className="text-xl font-semibold">Deal not found</h2>
+        <button
+          onClick={() => router.back()}
+          className="mt-4 px-4 py-2 bg-primary text-white rounded"
+        >
+          Back To Dashboard
+        </button>
+      </div>
+    );
 
   return (
     <div className="min-h-screen bg-muted/10">
-      <Navbar account={deal.buyer} />
+      <Navbar account={account} />
 
-      <main className="container mx-auto p-4 md:p-8 max-w-4xl space-y-6">
-        {/* Back Button */}
-        <Link href="/dashboard">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-2 pl-0 hover:bg-transparent hover:text-primary"
-          >
-            <ArrowLeft className="size-4" />
-            Back to Deals
-          </Button>
-        </Link>
+      <main className="container mx-auto p-4 md:p-8 max-w-3xl">
+        <Button
+          variant="ghost"
+          onClick={() => router.back()}
+          className="mb-4 pl-0 hover:pl-2 transition-all"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
+        </Button>
 
-        <div className="grid md:grid-cols-3 gap-6">
-          {/* LEFT COLUMN: Main Info */}
-          <div className="md:col-span-2 space-y-6">
-            {/* DEAL HEADER & STATUS */}
-            <Card className="border-2 shadow-sm">
-              <CardHeader className="bg-muted/30 border-b pb-4">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <CardTitle className="text-2xl font-mono">
-                      DEAL #{deal.id}
-                    </CardTitle>
-                    <p className="text-muted-foreground text-sm mt-1">
-                      Created on {deal.createdAt}
-                    </p>
-                  </div>
-                  <div className="px-3 py-1 rounded-full text-xs font-bold border bg-yellow-100 text-yellow-700 border-yellow-200">
-                    🟡 {deal.status}
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="pt-6 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <span className="text-sm text-muted-foreground">
-                      Amount Held
-                    </span>
-                    <p className="text-2xl font-bold">{deal.amount} ETH</p>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="text-sm text-muted-foreground">
-                      Time Remaining
-                    </span>
-                    <p className="text-lg font-medium flex items-center gap-2">
-                      <Clock className="size-4 text-muted-foreground" />
-                      {deal.timeLeft}
-                    </p>
-                  </div>
-                </div>
-                <div className="pt-4 border-t">
-                  <span className="text-sm text-muted-foreground block mb-2">
-                    Description
-                  </span>
-                  <p className="text-sm leading-relaxed bg-muted/20 p-3 rounded-md border">
-                    {deal.description}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* ACTIONS CARD (Buyer View) */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Actions (as Buyer)</CardTitle>
-              </CardHeader>
-              <CardContent className="flex gap-4">
-                <Button className="flex-1 bg-green-600 hover:bg-green-700 gap-2">
-                  <CheckCircle2 className="size-4" />
-                  Confirm Delivery
-                </Button>
-                <Button variant="destructive" className="flex-1 gap-2">
-                  <AlertTriangle className="size-4" />
-                  Raise Dispute
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* RIGHT COLUMN: Sidebar Info */}
-          <div className="space-y-6">
-            {/* PARTIES */}
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold uppercase text-muted-foreground tracking-wider">
-                  Parties
+        <Card className="shadow-lg border-2">
+          <CardHeader className="border-b bg-muted/20 pb-6">
+            <div className="flex justify-between items-start">
+              <div>
+                <CardTitle className="text-2xl font-mono">
+                  Deal #{deal.id}
                 </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-medium">
-                    <span>Buyer (You)</span>
-                  </div>
-                  <div className="p-2 bg-muted/40 rounded font-mono text-xs break-all border">
-                    {deal.buyer}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-medium">
-                    <span>Seller</span>
-                  </div>
-                  <div className="p-2 bg-muted/40 rounded font-mono text-xs break-all border">
-                    {deal.seller}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-medium">
-                    <span>Arbiter</span>
-                  </div>
-                  <div className="p-2 bg-muted/40 rounded font-mono text-xs break-all border">
-                    {deal.arbiter}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                <p className="text-muted-foreground mt-2 flex items-center gap-2">
+                  <Clock className="h-4 w-4" /> Posted on {deal.createdAt}
+                </p>
+              </div>
+              <div
+                className={`px-4 py-2 rounded-full text-sm font-bold border ${
+                  deal.statusText === "IN_PROGRESS"
+                    ? "bg-yellow-100 text-yellow-800 border-yellow-200"
+                    : deal.statusText === "COMPLETE"
+                    ? "bg-green-100 text-green-800 border-green-200"
+                    : "bg-gray-100 text-gray-800"
+                }`}
+              >
+                {deal.statusText.replace("_", " ")}
+              </div>
+            </div>
+          </CardHeader>
 
-            {/* TIMELINE */}
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold uppercase text-muted-foreground tracking-wider">
-                  Timeline
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-4">
-                  {deal.timeline.map((item, index) => (
-                    <li key={index} className="flex gap-3 text-sm">
-                      <div
-                        className={`mt-0.5 size-2 rounded-full flex-shrink-0 ${
-                          item.active ? "bg-primary" : "bg-muted-foreground/30"
-                        }`}
-                      />
-                      <div className="space-y-0.5">
-                        <p
-                          className={
-                            item.active
-                              ? "text-foreground font-medium"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {item.event}
-                        </p>
-                        {item.date && (
-                          <p className="text-xs text-muted-foreground">
-                            {item.date}
-                          </p>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+          <CardContent className="space-y-8 pt-6">
+            {/* Amount  */}
+            <div className="bg-primary/5 p-6 rounded-xl border border-primary/10 text-center">
+              <span className="text-muted-foreground text-sm uppercase tracking-wider font-semibold">
+                Escrow Amount
+              </span>
+              <div className="text-4xl font-bold font-mono text-primary mt-2">
+                {deal.amount} ETH
+              </div>
+            </div>
+
+            {/* Description */}
+            <div className="space-y-2">
+              <h3 className="font-semibold text-lg flex items-center gap-2">
+                Document Description
+              </h3>
+              <p className="text-muted-foreground leading-relaxed bg-background p-4 rounded-lg border">
+                {deal.description}
+              </p>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3">
+              <PartyCard
+                role="Buyer"
+                address={deal.buyer}
+                icon={<User className="h-4 w-4" />}
+              />
+              <PartyCard
+                role="Seller"
+                address={deal.seller}
+                icon={<User className="h-4 w-4" />}
+              />
+              <PartyCard
+                role="Arbiter"
+                address={deal.arbiter}
+                icon={<Shield className="h-4 w-4" />}
+              />
+            </div>
+
+            {/* Deadline  */}
+            <div className="flex items-center gap-3 bg-red-50 text-red-700 p-4 rounded-lg border border-red-100">
+              <AlertTriangle className="h-5 w-5" />
+              <div>
+                <span className="font-bold">Deadline:</span> {deal.deadline}
+              </div>
+            </div>
+          </CardContent>
+          <CardFooter className="bg-muted/20 border-t p-6">
+            <p className="text-xs text-muted-foreground w-full text-center">
+              Contract Address: {CONTRACT_ADDRESS}
+            </p>
+          </CardFooter>
+        </Card>
       </main>
+    </div>
+  );
+}
+
+function PartyCard({ role, address, icon }: PartyCardProps) {
+  return (
+    <div className="p-4 rounded-lg border bg-background flex flex-col gap-2 hover:border-primary/50 transition-colors shadow-sm group">
+      <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-wider group-hover:text-primary">
+        {icon} {role}
+      </div>
+      <div
+        className="font-mono text-xs truncate bg-muted/50 p-2 rounded select-all"
+        title={address}
+      >
+        {address}
+      </div>
     </div>
   );
 }

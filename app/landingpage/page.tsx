@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardContent, CardHeader } from "@/components/ui/card";
 import { useRouter } from "next/navigation";
 
-export function LandingPage() {
+export default function LandingPage() {
   const [account, setAccount] = useState("");
   const [isConnected, setIsConnected] = useState(false);
   const router = useRouter();

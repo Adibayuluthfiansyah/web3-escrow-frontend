@@ -2,7 +2,7 @@
 
 import { ethers, type ContractRunner } from "ethers";
 import { CONTRACT_ABI, CONTRACT_ADDRESS } from "../constant";
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
